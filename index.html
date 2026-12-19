@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>U1 QuietHours — night-print planner for the Snapmaker U1</title>
+<style>
+  body{font-family:system-ui,sans-serif;margin:0;background:#101418;color:#e8edf2}
+  main{max-width:880px;margin:0 auto;padding:24px 16px 48px}
+  h1{font-size:28px;margin:8px 0} .sub{color:#9fb0c0}
+  .card{background:#171d24;border:1px solid #26313d;border-radius:12px;padding:16px;margin:16px 0}
+  label{display:block;font-size:13px;color:#9fb0c0;margin:10px 0 4px}
+  input,select,textarea{width:100%;box-sizing:border-box;background:#0d1116;color:#e8edf2;border:1px solid #2c3947;border-radius:8px;padding:9px}
+  textarea{height:150px;font-family:ui-monospace,monospace;font-size:12px}
+  button{background:#2f7cf6;color:#fff;border:0;border-radius:8px;padding:11px 18px;font-weight:600;cursor:pointer;margin-top:14px}
+  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
+  .stat{background:#0d1116;border-radius:10px;padding:12px}.stat b{font-size:22px;display:block}
+  .warn{color:#ffcf7d;font-size:14px} a{color:#7db4ff}
+</style>
+</head>
+<body><main>
+<h1>🌙 U1 QuietHours</h1>
+<p class="sub">Will tonight's U1 print keep the house awake? Drop a sliced
+<code>.gcode</code>, set your quiet hours, and get a geometry-identical
+night version: feedrate, fan and acceleration capped only inside the window,
+with the time cost stated up front. Everything runs locally in your browser —
+nothing is uploaded.</p>
+
+<div class="card">
+  <label>Start time</label><input id="start" type="time" value="21:30">
+  <label>Quiet from</label><input id="qs" type="time" value="22:00">
+  <label>Quiet until</label><input id="qe" type="time" value="07:00">
+  <label>Profile</label>
+  <select id="profile"><option value="quiet">Quiet (travel 200, print 150 mm/s, fan 50%)</option>
+  <option value="deep">Deep Quiet (travel 120, print 90 mm/s, fan 35%)</option></select>
+  <label>G-code (or use the built-in synthetic 4-colour sample)</label>
+  <textarea id="gcode" placeholder="Paste sliced G-code here, or press Analyze to use the sample"></textarea>
+  <input id="file" type="file" accept=".gcode,.gco,.txt" style="margin-top:10px">
+  <button id="run">Analyze &amp; build night version</button>
+  <button id="dl" style="display:none;background:#1d9e75">Download quiet G-code</button>
+</div>
+
+<div class="card" id="out" style="display:none">
+  <div class="grid" id="stats"></div>
+  <div id="warnings"></div>
+</div>
+
+<p class="sub">Honest limits: noise figures are a relative proxy, not measured
+decibels. Tool swaps stay audible and are counted, not hidden. Fan caps can
+affect overhangs — test on a short print first. Not yet validated on physical
+U1 hardware; owner test reports are exactly what this project asks for.</p>
+</main>
+<script type="module">
+import { analyze } from "./src/quiet.mjs";
+import { SAMPLE_GCODE } from "./src/sample.mjs";
+let last = "";
+document.getElementById("file").addEventListener("change", async (e) => {
+  const f = e.target.files[0];
+  if (f) document.getElementById("gcode").value = await f.text();
+});
+document.getElementById("run").addEventListener("click", () => {
+  const text = document.getElementById("gcode").value.trim() || SAMPLE_GCODE;
+  const { gcode, report } = analyze(text, {
+    start: document.getElementById("start").value,
+    quietStartText: document.getElementById("qs").value,
+    quietEndText: document.getElementById("qe").value,
+    profile: document.getElementById("profile").value,
+  });
+  last = gcode;
+  const stat = (v, l) => `<div class="stat"><b>${v}</b>${l}</div>`;
+  document.getElementById("stats").innerHTML =
+    stat(report.loudMoveMinutesBefore + " → " + report.loudMoveMinutesAfter, "loud move minutes (proxy, excl. swaps)") +
+    stat("+" + report.addedMinutes + " min", "added print time") +
+    stat(report.finishBefore + " → " + report.finishAfter, "finish time") +
+    stat(report.quietToolchanges + " / " + report.toolchanges, "toolchanges in quiet hours") +
+    stat(report.cappedMoves, "moves capped") +
+    stat(report.layers, "layers");
+  document.getElementById("warnings").innerHTML =
+    report.warnings.map(w => `<p class="warn">⚠ ${w}</p>`).join("");
+  document.getElementById("out").style.display = "block";
+  document.getElementById("dl").style.display = "inline-block";
+});
+document.getElementById("dl").addEventListener("click", () => {
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([last], { type: "text/plain" }));
+  a.download = "quiet-hours.gcode"; a.click();
+});
+</script>
+</body></html>
